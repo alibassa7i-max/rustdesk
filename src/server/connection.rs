@@ -1948,6 +1948,11 @@ impl Connection<'_> {
         if self.authorized {
             return true;
         }
+        // Nexus Remote: fail closed unless the local connection manager approved this session.
+        if self.conn_audit_primary_auth != ConnAuditPrimaryAuth::Click {
+            self.send_login_error_before_close("Local approval is required").await;
+            return false;
+        }
         if self.require_2fa.is_some() && !self.is_recent_session(true) && !self.from_switch {
             self.require_2fa.as_ref().map(|totp| {
                 let bot = crate::auth_2fa::TelegramBot::get();
@@ -3185,7 +3190,9 @@ impl Connection<'_> {
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
 
-            if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
+            // Nexus Remote: every new incoming session must request local approval.
+            if !self.authorized
+                || (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
             {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
